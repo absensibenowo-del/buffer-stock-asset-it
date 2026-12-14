@@ -48,14 +48,14 @@
 
   <!-- Top Header & Desktop Navigation -->
   <header class="hero-gradient text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
+    <div class="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center font-extrabold text-lg border border-white/30">
           IT
         </div>
         <div>
           <h1 class="text-base sm:text-xl font-bold tracking-tight leading-tight">Buffer Stock Asset IT</h1>
-          <p id="syncStatusSub" class="text-[11px] sm:text-xs text-orange-100">Mode Lokal • Siap sinkron Google Sheets</p>
+          <p class="text-xs text-orange-100 hidden sm:block">Manajemen Pinjaman, Auto-Scan SN, Ceklis Kembali & Rekap Foto</p>
         </div>
       </div>
 
@@ -66,14 +66,9 @@
         <button data-tab="rekap" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition">Rekap Belum Kembali</button>
       </nav>
 
-      <div class="flex items-center gap-1.5 sm:gap-2">
-        <button id="btnRefreshCloud" type="button" title="Muat ulang data dari Google Sheets"
-          class="text-xs font-bold bg-white text-brand-700 hover:bg-orange-50 px-2.5 py-1.5 rounded-lg shadow-xs transition">
-          Refresh
-        </button>
-        <button id="btnResetDemo" type="button" title="Muat ulang data contoh"
-          class="text-xs bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg border border-white/25 transition">
-          Reset
+      <div class="flex items-center gap-2">
+        <button id="btnResetDemo" type="button" title="Muat ulang data contoh" class="text-xs bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg border border-white/25 transition">
+          Reset Demo
         </button>
       </div>
     </div>
@@ -356,7 +351,7 @@
   <div id="toastBox" class="hidden fixed top-20 right-4 z-50 bg-stone-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-lg"></div>
 
   <script>
-    // Isi dengan URL Web App Google Apps Script Anda (berakhiran /exec)
+    // Opsional: isi URL Google Apps Script Web App jika ingin sinkronisasi cloud
     const GAS_WEB_APP_URL = "";
 
     const SN_ITEMS = ["Laptop", "PDA", "HT", "Printer Thermal"];
@@ -397,7 +392,7 @@
         loans: [
           {
             id: "LN-1001",
-            createdAt: now - 15 * 3600 * 1000,
+            createdAt: now - 15 * 3600 * 1000, // 15 jam lalu (>12 jam)
             opsid: "OPS-201",
             nama: "Raka Pratama",
             team: "Team A",
@@ -412,6 +407,28 @@
               "Baterai MT93": 0
             },
             proofPhoto: createSamplePhoto("BUKTI PINJAM #LN-1001", "Opsid: OPS-201 | Team A", "#EA580C", "#FB923C"),
+            status: "DIPINJAM",
+            returnedAt: null,
+            adminReceiver: "",
+            returnNotes: ""
+          },
+          {
+            id: "LN-1002",
+            createdAt: now - 4 * 3600 * 1000, // 4 jam lalu
+            opsid: "OPS-418",
+            nama: "Sinta Dewi",
+            team: "EHA",
+            snDevices: [
+              { id: "sn-3", type: "Laptop", sn: "SN-LPT-90211" },
+              { id: "sn-4", type: "HT", sn: "SN-HT-55104" }
+            ],
+            qtyItems: {
+              "Charger Dock": 0,
+              "Charger PDA": 1,
+              "Baterai MT65": 0,
+              "Baterai MT93": 2
+            },
+            proofPhoto: createSamplePhoto("BUKTI PINJAM #LN-1002", "Opsid: OPS-418 | EHA", "#C2410C", "#F97316"),
             status: "DIPINJAM",
             returnedAt: null,
             adminReceiver: "",
@@ -438,94 +455,6 @@
       renderKPIs();
       renderReturnSelect();
       renderRekap();
-    }
-
-    function updateSyncSubtext(text) {
-      const el = document.getElementById("syncStatusSub");
-      if (el) el.textContent = text;
-    }
-
-    function parseMaybeJson(val, fallback) {
-      if (!val) return fallback;
-      if (typeof val === "object") return val;
-      try {
-        return JSON.parse(val);
-      } catch {
-        return fallback;
-      }
-    }
-
-    function normalizeRemoteLoan(raw) {
-      const parsedSn = parseMaybeJson(raw.items_sn ?? raw.snDevices, []);
-      const snDevices = Array.isArray(parsedSn)
-        ? parsedSn.map((d, idx) => ({
-            id: d.id || `remote-sn-${idx}-${Date.now()}`,
-            type: d.type || d.item || "PDA",
-            sn: d.sn || d.serial || "-"
-          }))
-        : [];
-
-      const parsedQty = parseMaybeJson(raw.items_qty ?? raw.qtyItems, {});
-      const qtyItems = Object.fromEntries(QTY_ITEMS.map(k => [k, parseInt(parsedQty[k], 10) || 0]));
-
-      const tsRaw = raw.timestamp ?? raw.createdAt;
-      const parsedTime = typeof tsRaw === "number" ? tsRaw : (Date.parse(tsRaw) || Date.now());
-
-      const photoRaw = raw.foto_bukti_url ?? raw.proofPhoto ?? "";
-      const safePhoto = (typeof photoRaw === "string" && (photoRaw.startsWith("data:image") || photoRaw.startsWith("http")))
-        ? photoRaw
-        : "";
-
-      return {
-        id: String(raw.loan_id ?? raw.id ?? ("LN-" + Math.floor(1000 + Math.random() * 9000))),
-        createdAt: parsedTime,
-        opsid: String(raw.opsid ?? "-"),
-        nama: String(raw.nama ?? ""),
-        team: String(raw.team ?? "Team A"),
-        snDevices,
-        qtyItems,
-        proofPhoto: safePhoto,
-        status: String(raw.status ?? "DIPINJAM").toUpperCase(),
-        returnedAt: null,
-        adminReceiver: "",
-        returnNotes: ""
-      };
-    }
-
-    async function fetchActiveLoansFromCloud(showFeedback = false) {
-      if (!GAS_WEB_APP_URL) {
-        updateSyncSubtext("Mode Lokal • Isi GAS_WEB_APP_URL untuk sync cloud");
-        return;
-      }
-
-      updateSyncSubtext("Menyinkronkan data dari Google Sheets...");
-      try {
-        const sep = GAS_WEB_APP_URL.includes("?") ? "&" : "?";
-        const url = `${GAS_WEB_APP_URL}${sep}_t=${Date.now()}`;
-        const res = await fetch(url, { method: "GET", cache: "no-store" });
-        const data = await res.json();
-
-        if (data && data.ok && Array.isArray(data.activeLoans)) {
-          const remoteActive = data.activeLoans.map(normalizeRemoteLoan);
-          const remoteIds = new Set(remoteActive.map(item => item.id));
-          const previousReturned = state.loans.filter(
-            item => item.status === "DIKEMBALIKAN" && !remoteIds.has(item.id)
-          );
-
-          state.loans = [...remoteActive, ...previousReturned];
-          saveState();
-          updateSyncSubtext(`Cloud aktif • ${remoteActive.length} pinjaman aktif (${new Date().toLocaleTimeString("id-ID")})`);
-          if (showFeedback) {
-            showToast(`Memuat ${remoteActive.length} data activeLoans dari Google Sheets.`);
-          }
-        } else {
-          updateSyncSubtext("Cloud terhubung • Format respons tidak sesuai");
-          if (showFeedback) showToast("Respons activeLoans tidak valid.");
-        }
-      } catch {
-        updateSyncSubtext("Gagal memuat cloud • Menampilkan data lokal");
-        if (showFeedback) showToast("Gagal mengambil data dari Google Apps Script.");
-      }
     }
 
     function showToast(msg) {
@@ -1061,10 +990,6 @@
       showToast("Gambar diunduh, silakan kirim via WhatsApp.");
     });
 
-    document.getElementById("btnRefreshCloud").addEventListener("click", () => {
-      fetchActiveLoansFromCloud(true);
-    });
-
     document.getElementById("btnResetDemo").addEventListener("click", () => {
       state = getSeedState();
       saveState();
@@ -1076,7 +1001,6 @@
     addSnRow("PDA");
     saveState();
     switchTab("pinjam");
-    fetchActiveLoansFromCloud(false);
   </script>
 </body>
 </html>
